@@ -1,0 +1,8 @@
+[Unit]
+Description=WireGate VPN nightly backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/Vpn
+EnvironmentFile=-/opt/Vpn/.env
+ExecStart=/opt/Vpn/scripts/backup.sh

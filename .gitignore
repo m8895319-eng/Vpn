@@ -1,0 +1,30 @@
+# Secrets & local data
+.env
+*.key
+!configs/**/*.example.key
+backend/data/
+backups/*
+!backups/.gitkeep
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# WireGuard runtime configs (contain private keys)
+configs/wireguard/
+*.conf.runtime
+
+# Node / frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store

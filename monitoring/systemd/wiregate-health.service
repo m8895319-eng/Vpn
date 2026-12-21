@@ -1,0 +1,6 @@
+[Unit]
+Description=WireGate VPN health check
+
+[Service]
+Type=oneshot
+ExecStart=/opt/Vpn/scripts/healthcheck.sh

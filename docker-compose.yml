@@ -1,0 +1,60 @@
+# WireGate VPN — Docker Compose deployment
+#
+#   cp .env.example .env && $EDITOR .env
+#   docker compose up -d --build
+#
+# The backend container needs extra capabilities to manage WireGuard:
+#   - NET_ADMIN  (create wg interfaces)
+#   - /dev/net/tun
+# All host-level setup (sysctl forwarding, NAT persistence) still comes from
+# scripts/setup-server.sh on the Docker host.
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    container_name: wiregate-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ENV: production
+      WG_USE_SUDO: "1"
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/backend/data/vpn.db}
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - wiregate-data:/app/backend/data
+      - wiregate-wg:/app/configs/wireguard
+      - wiregate-backups:/app/backups
+      - ./logs:/app/logs
+    ports:
+      - "127.0.0.1:${PANEL_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Optional: serve the panel through nginx with TLS termination (recommended)
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: wiregate-nginx
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./configs/tls:/etc/nginx/tls:ro    # put cert.pem / key.pem here
+    profiles: ["nginx"]
+
+volumes:
+  wiregate-data:
+  wiregate-wg:
+  wiregate-backups:
