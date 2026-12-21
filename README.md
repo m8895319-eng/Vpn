@@ -140,7 +140,11 @@ curl http://127.0.0.1:8000/health      # {"status":"ok","wg":true,...}
 Подробная инструкция по каждой ОС: **[docs/connection-guide.md](docs/connection-guide.md)**.
 
 Кратко:
-- **Android / iOS** — установить «WireGuard» из стора → `+` → *Scan QR* → включить туннель;
+- **Android** — **нативное приложение WireGate VPN** в репозитории (`android/`,
+  см. [docs/android.md](docs/android.md)): вход в панель, список устройств,
+  QR/скачивание конфигов и настоящий WireGuard-туннель на собственном
+  крипто-ядре (Kotlin); либо официальный «WireGuard» → `+` → *Scan QR*;
+- **iOS** — официальный WireGuard-клиент → `+` → *Scan QR* → включить туннель;
 - **Windows / macOS** — официальный WireGuard-клиент → *Import tunnel from file* → выбрать скачанный `.conf`;
 - **Linux** — `sudo wg-quick up ./my.conf` или импорт в NetworkManager/KDE.
 
@@ -207,6 +211,15 @@ RUN_WG_TESTS=1 .venv/bin/python -m pytest tests/test_integration_tunnel.py -v
 TCP+TLS до интернета, DNS через туннель (без маршрута мимо), мгновенную блокировку,
 удаление пиров и восстановление после «перезагрузки интерфейса» (`/api/system/sync`).
 
+```bash
+# крипто-ядро Android-приложения: дифференциальные тесты + живой handshake с ядром WireGuard
+./scripts/test-wgcore.sh        # Part A (Python-оракулы) + Part B (wg0): 478 проверок
+```
+
+Part A сверяет BLAKE2s/X25519/ChaCha20-Poly1305/KDF с независимыми Python-оракулами,
+Part B выполняет настоящий handshake с интерфейсом `wg0` и прогоняет ICMP-эхо,
+keepalive, anti-replay, подделку и rekey — те же кодовые пути, что работают в Android.
+
 ---
 
 ## 12. Структура проекта
@@ -224,6 +237,10 @@ Vpn/
 │   ├── requirements.txt
 │   └── run.py
 ├── frontend/               # React + Vite панель (→ frontend/dist)
+├── android/                # нативный Android-клиент (Kotlin + Compose)
+│   ├── wgcore/             # крипто/протокольное ядро (проверено тестами)
+│   └── app/                # VpnService, UI, REST-клиент панели
+├── tools/                  # wg_oracle.py — Python-оракул для тестов ядра
 ├── vpn/                    # sysctl, примеры конфигов
 ├── docker/                 # Dockerfile'ы, nginx.conf
 ├── scripts/                # setup-server, backup, restore, healthcheck…

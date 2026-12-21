@@ -204,6 +204,19 @@ def test_servers_crud(client, auth):
 
     assert client.delete(f"/api/servers/{sid}", headers=auth).status_code == 204
 
+    # Restore the bootstrap primary: creating the second is_primary node above
+    # cleared the first flag, and later modules (integration tunnel) assert a
+    # primary exists — keep the world consistent across tests in one session.
+    r = client.get("/api/servers", headers=auth)
+    remaining = r.json()
+    if remaining and not any(n.get("is_primary") for n in remaining):
+        r = client.patch(
+            f"/api/servers/{remaining[0]['id']}",
+            headers=auth,
+            json={"is_primary": True},
+        )
+        assert r.status_code == 200, r.text
+
 
 # --------------------------------------------------------------- settings
 def test_settings_roundtrip(client, auth):
