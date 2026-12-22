@@ -57,6 +57,9 @@ class Settings:
     # --- http ---
     CORS_ORIGINS = [o.strip() for o in _env("CORS_ORIGINS", "").split(",") if o.strip()]
     LOG_LEVEL = _env("LOG_LEVEL", "INFO")
+    # Allow the UI to be embedded in an iframe (preview environments only!).
+    # Production keeps the default DENY — clickjacking protection stays on.
+    ALLOW_EMBED = _env("ALLOW_EMBED", "0").lower() in {"1", "true", "yes"}
 
     # ------------------------------------------------------------------
     @classmethod

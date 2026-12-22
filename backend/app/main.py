@@ -108,7 +108,14 @@ if settings.CORS_ORIGINS:
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
+    if settings.ALLOW_EMBED:
+        # preview/iframe mode: frame-ancestors replaces X-Frame-Options
+        # (X-Frame-Options is simply never set in this branch)
+        response.headers.setdefault(
+            "Content-Security-Policy", "frame-ancestors *"
+        )
+    else:
+        response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault(
         "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
