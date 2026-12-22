@@ -19,7 +19,7 @@ android {
     signingConfigs {
         create("release") {
             val storePath = System.getenv("SIGNING_STORE_FILE")
-            if (storePath != null) {
+            if (!storePath.isNullOrEmpty()) {
                 storeFile = file(storePath)
                 storePassword = System.getenv("SIGNING_STORE_PASSWORD")
                 keyAlias = System.getenv("SIGNING_KEY_ALIAS")

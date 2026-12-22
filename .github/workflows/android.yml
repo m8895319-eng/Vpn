@@ -43,7 +43,17 @@ jobs:
 
       - name: Build debug + release APK
         working-directory: android
-        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+        run: |
+          ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Gradle build failed (exit $status)"
+            grep -E "^e: |FAILURE:|What went wrong|Caused by:|> " /tmp/gradle.log | tail -25 | while read -r line; do
+              echo "::error::$line"
+            done
+            tail -40 /tmp/gradle.log
+          fi
+          exit "$status"
 
       - name: Verify APK
         run: |
