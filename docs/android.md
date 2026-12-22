@@ -122,3 +122,67 @@ OS, его нужно подтвердить один раз.
 - Сканирование QR-импорта (zxing) подключено, но основной путь —
   скачивание конфига с панели.
 - IPv6-эндпоинты (`[::1]:51820`) парсятся, но основной сценарий — IPv4.
+
+## Подпись и релизы (Android)
+
+### Keystore (НЕ в git)
+
+| Файл | Назначение |
+|---|---|
+| `android/keystore/upload.jks` | upload-keystore (RSA 2048, validity 10000 дней) — gitignored |
+| `android/keystore/PASSWORDS.txt` | пароли (gitignored, chmod 600) — **сделайте бэкап** |
+| `android/keystore/upload.crt` | сертификат (DER, публичный) |
+| `android/keystore/privkey.der` | приватный ключ (PKCS8, gitignored) — для `tools/apk_v2_sign.py` |
+
+Fingerprint сертификата (SHA-256):
+`75:6C:79:21:00:33:41:05:5C:4D:88:B3:65:95:9C:B3:61:E0:76:3E:37:B4:E4:7B:6C:9E:FC:BA:CE:32:DA:51`
+
+Потеря keystore = невозможность обновлять установленное приложение — храните копию вне репозитория.
+
+### Как подписывается APK
+
+1. CI собирает `app-release-unsigned.apk` (Gradle, без секретов в репозитории).
+2. Локальная подпись (в песочнике/офлайн, где лежит keystore):
+
+```bash
+# v2-подпись: чистый Python, без Android SDK
+/tmp/signenv/bin/python tools/apk_v2_sign.py \
+  --cert android/keystore/upload.crt \
+  --key  android/keystore/privkey.der \
+  app-release-unsigned.apk app-release.apk
+
+# верификация (независимый инструмент, сверен с реальным apksigner)
+/tmp/signenv/bin/apksigtool verify app-release.apk   # → "v2 verified"
+```
+
+Алгоритм: APK Signature Scheme **v2**, RSA RSASSA-PKCS1-v1_5 + SHA-256
+(id `0x0103`), content digest — chunked SHA-256 (та же схема, что у Android
+`apksigner`). minSdk 26 → v2 самодостаточна (v1 не требуется).
+
+3. Подписанный `app-release.apk` пушится в ветку `android-apk` — она же
+   источник для релизов.
+
+### Автопубликация по тегу
+
+```bash
+git tag android-v1.2.0 && git push origin android-v1.2.0
+```
+
+Срабатывает `.github/workflows/android-release.yml`: собирает APK, берёт
+подписанный `app-release.apk` из ветки `android-apk` и создаёт GitHub Release
+`android-v*` с ним (fallback — unsigned). Актив: https://github.com/m8895319-eng/Vpn/releases
+
+### Полная автоматизация подписи в CI (опционально)
+
+Сейчас токен интеграции не имеет доступа к Actions Secrets (HTTP 403), поэтому
+подпись — локальный шаг. Чтобы CI подписывал сам, добавьте в
+**Settings → Secrets and variables → Actions**:
+
+| Secret | Содержимое |
+|---|---|
+| `ANDROID_KEYSTORE_B64` | `base64 -w0 android/keystore/upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | из PASSWORDS.txt (Store password) |
+| `ANDROID_KEY_ALIAS` | `wiregate` |
+| `ANDROID_KEY_PASSWORD` | из PASSWORDS.txt (Key password) |
+
+После этого `assembleRelease` в CI сразу выдаёт подписанный `app-release.apk`.

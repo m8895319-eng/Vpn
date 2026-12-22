@@ -10,6 +10,7 @@ name: android-release
 on:
   push:
     tags: ["android-v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -96,14 +97,11 @@ jobs:
           git config user.name "wiregate-ci"
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch -q origin android-apk && git checkout -q FETCH_HEAD || true
-          rm -f app-debug.apk app-release.apk app-release-unsigned.apk
+          # app-release.apk intentionally NOT deleted — signed copy survives;
+          # CI-signed output (present only when secrets configured) overwrites it
+          rm -f app-debug.apk app-release-unsigned.apk
           cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/debug/app-debug.apk .
           cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/release/*.apk .
-          # keep maintainer-signed copy if CI produced unsigned one
-          if [ -f "$GITHUB_WORKSPACE/signed-from-branch.apk" ] && \
-             [ ! -f android/app/build/outputs/apk/release/app-release.apk ]; then
-            cp "$GITHUB_WORKSPACE/signed-from-branch.apk" app-release.apk
-          fi
           git add -A
           git commit -qm "APKs for $GITHUB_REF_NAME ($GITHUB_RUN_ID)" || true
           git push -q --force origin HEAD:android-apk

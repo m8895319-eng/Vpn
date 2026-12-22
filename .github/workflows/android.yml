@@ -104,14 +104,11 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           # start from the existing branch so a maintainer-signed app-release.apk survives
           git fetch -q origin android-apk && git checkout -q FETCH_HEAD || true
-          [ -f app-release.apk ] && cp app-release.apk /tmp/keep-signed.apk || true
-          rm -f app-debug.apk app-release.apk app-release-unsigned.apk
+          # NOTE: app-release.apk is intentionally NOT deleted — a
+          # maintainer-signed copy survives; CI-signed output overwrites it via cp
+          rm -f app-debug.apk app-release-unsigned.apk
           cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/debug/app-debug.apk .
           cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/release/*.apk .
-          # restore maintainer-signed copy when CI itself produced only unsigned
-          if [ -f /tmp/keep-signed.apk ] && [ ! -f app-release.apk ]; then
-            cp /tmp/keep-signed.apk app-release.apk
-          fi
           git add -A
           git commit -qm "APKs for build $GITHUB_RUN_ID" || true
           git push -q --force origin HEAD:android-apk
