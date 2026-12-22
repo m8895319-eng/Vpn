@@ -75,16 +75,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=dist/app-debug.apk
+          NOTES="Native Android client for WireGate VPN. Install: open app-debug.apk on device (Android 8+) and allow unknown sources. Panel URL at first launch: http://<your-server>:8000 (emulator: http://10.0.2.2:8000), login admin. Crypto core verified: 478/478 tests incl. live WireGuard handshake."
           if gh release view android-v1.0.0 >/dev/null 2>&1; then
             gh release upload android-v1.0.0 "$APK" --clobber
           else
             gh release create android-v1.0.0 "$APK" \
               --target "$GITHUB_SHA" \
               --title "WireGate VPN 1.0.0 (Android debug APK)" \
-              --notes "Native Android client for WireGate VPN.
-Install: download app-debug.apk → open on device (Android 8+) → allow install from unknown sources.
-Panel URL at first launch: http://<your-server>:8000 (emulator: http://10.0.2.2:8000), login admin.
-Crypto core verified: 478/478 tests incl. live WireGuard handshake."
+              --notes "$NOTES"
           fi
 
       - name: Push APK to artifact branch (android-apk)
