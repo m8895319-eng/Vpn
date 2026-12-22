@@ -37,3 +37,6 @@ android/wgcore/build/
 android/local.properties
 android/.idea/
 *.iml
+
+# Android APK artifacts (built in CI, not committed)
+android/artifacts/
