@@ -15,6 +15,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SIGNING_STORE_FILE: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && 'keystore.jks' || '' }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,31 +35,76 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
-      - name: Build debug APK
+      - name: Restore signing keystore (if configured)
+        if: env.SIGNING_STORE_FILE != ''
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: echo "$KS_B64" | base64 -d > keystore.jks
+
+      - name: Build debug + release APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK"
-          ls -la "$APK"
+          ls -la "$APK" android/app/build/outputs/apk/release/*.apk
           echo "--- zip structure ---"
-          unzip -l "$APK" | grep -E "AndroidManifest|classes.*\.dex|resources.arsc|META-INF" | head -20
+          unzip -l "$APK" | grep -E "AndroidManifest|classes.*\.dex|resources.arsc" | head -10
           echo "--- badging ---"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
           "$BT/aapt" dump badging "$APK" 2>/dev/null | grep -E "^package|launchable-activity|application-label" \
             || "$BT/aapt2" dump badging "$APK" | grep -E "^package|launchable-activity|application-label"
-          echo "--- signature ---"
+          echo "--- signature (debug) ---"
           "$BT/apksigner" verify --print-certs "$APK" | head -4
+          # release must be signed when secrets are configured, otherwise unsigned by design
+          REL=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          if [[ "$(basename "$REL")" == "app-release.apk" ]]; then
+            "$BT/apksigner" verify "$REL" && echo "release: CI-signed OK"
+          else
+            echo "release: unsigned (sign later with tools/apk_v2_sign.py)"
+          fi
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: wiregate-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wiregate-release-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APKs to android-apk branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.email "ci@wiregate.local"
+          git config user.name "wiregate-ci"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # start from the existing branch so a maintainer-signed app-release.apk survives
+          git fetch -q origin android-apk && git checkout -q FETCH_HEAD || true
+          [ -f app-release.apk ] && cp app-release.apk /tmp/keep-signed.apk || true
+          rm -f app-debug.apk app-release.apk app-release-unsigned.apk
+          cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/debug/app-debug.apk .
+          cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/release/*.apk .
+          # restore maintainer-signed copy when CI itself produced only unsigned
+          if [ -f /tmp/keep-signed.apk ] && [ ! -f app-release.apk ]; then
+            cp /tmp/keep-signed.apk app-release.apk
+          fi
+          git add -A
+          git commit -qm "APKs for build $GITHUB_RUN_ID" || true
+          git push -q --force origin HEAD:android-apk
 
   publish:
     needs: build
@@ -75,7 +127,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK=dist/app-debug.apk
-          NOTES="Native Android client for WireGate VPN. Install: open app-debug.apk on device (Android 8+) and allow unknown sources. Panel URL at first launch: http://<your-server>:8000 (emulator: http://10.0.2.2:8000), login admin. Crypto core verified: 478/478 tests incl. live WireGuard handshake."
+          NOTES="Native Android client for WireGate VPN. Install: open the APK on device (Android 8+) and allow unknown sources. Panel URL at first launch: http://<your-server>:8000 (emulator: http://10.0.2.2:8000), login admin. Crypto core verified: 478/478 tests incl. live WireGuard handshake."
           if gh release view android-v1.0.0 >/dev/null 2>&1; then
             gh release upload android-v1.0.0 "$APK" --clobber
           else
@@ -84,16 +136,3 @@ jobs:
               --title "WireGate VPN 1.0.0 (Android debug APK)" \
               --notes "$NOTES"
           fi
-
-      - name: Push APK to artifact branch (android-apk)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p /tmp/apkbranch && cp dist/app-debug.apk /tmp/apkbranch/
-          cd /tmp/apkbranch
-          git init -q
-          git config user.email "ci@wiregate.local"
-          git config user.name "wiregate-ci"
-          git add app-debug.apk
-          git commit -qm "WireGate VPN 1.0.0 debug APK (build $GITHUB_RUN_ID)"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:android-apk
