@@ -19,6 +19,8 @@ from ..services.sync import pull_device, push_device
 from ..wireguard import config as wgconf
 from ..wireguard.keys import generate_keypair, public_from_private
 from ..wireguard.manager import wg_manager
+from ..xray.keys import device_uuid, load_reality_secrets
+from ..xray.link import build_vless_link
 
 router = APIRouter(
     prefix="/api/devices",
@@ -62,6 +64,31 @@ def build_client_config(db: Session, device: Device) -> str:
         keepalive=appsettings.get_keepalive(),
         comment=f"WireGate VPN — {user.name if user else 'user'} / {device.name}",
     ).render()
+
+
+def build_vless_config(db: Session, device: Device) -> str:
+    """Happ-compatible vless:// link for this device (VLESS + REALITY)."""
+    user = db.get(VpnUser, device.user_id)
+    host, _ = _endpoint_info(db)
+    sec = load_reality_secrets()
+    who = f"{user.name if user else 'user'} / {device.name}"
+    return build_vless_link(
+        client_id=device_uuid(device.private_key),
+        host=host,
+        port=settings.XRAY_PORT,
+        public_key=sec["public_key"],
+        short_id=sec["short_id"],
+        sni=settings.XRAY_SNI,
+        name=f"WireGate — {who}",
+    )
+
+
+def _qr_png_b64(text: str) -> str:
+    img = qrcode.make(text, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
 
 
 @router.get("", response_model=list[DeviceOut])
@@ -160,8 +187,26 @@ def device_qr(device_id: int, db: Session = Depends(get_db)):
     if device.status == "blocked":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "device is blocked")
     conf = build_client_config(db, device)
-    img = qrcode.make(conf, error_correction=qrcode.constants.ERROR_CORRECT_M)
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-    return {"png_base64": f"data:image/png;base64,{b64}", "device": device.name}
+    return {"png_base64": _qr_png_b64(conf), "device": device.name}
+
+
+@router.get("/{device_id}/vless")
+def device_vless(device_id: int, db: Session = Depends(get_db)):
+    """Plain vless:// link for Happ / v2rayN / sing-box."""
+    device = _get_device(db, device_id)
+    if device.status == "blocked":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "device is blocked")
+    return Response(
+        content=build_vless_config(db, device),
+        media_type="text/plain; charset=utf-8",
+    )
+
+
+@router.get("/{device_id}/vless-qr")
+def device_vless_qr(device_id: int, db: Session = Depends(get_db)):
+    """QR (data URL) + raw link for the Happ import screen."""
+    device = _get_device(db, device_id)
+    if device.status == "blocked":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "device is blocked")
+    link = build_vless_config(db, device)
+    return {"png_base64": _qr_png_b64(link), "device": device.name, "link": link}

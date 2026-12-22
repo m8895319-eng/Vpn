@@ -58,6 +58,22 @@ NetworkManager (GNOME/KDE): *VPN → WireGuard → Import* → выберите 
 
 ---
 
+## ⚡ Happ и Xray-клиенты (VLESS)
+
+Альтернативный вход для клиентов на ядре Xray — **Happ** (Android, iOS, ПК, ТВ),
+v2rayN, NekoRay/Throne, sing-box:
+
+1. В панели: карточка устройства → вкладка **Happ / VLESS** → QR или
+   **Copy Happ link**; либо **Settings → Happ subscription → Copy URL**
+   (сразу все активные устройства).
+2. В Happ: **+** → *Импорт из буфера* / *Сканировать QR* / *Добавить подписку*.
+3. Подключиться → проверить внешний IP.
+
+Это отдельный VLESS+REALITY-туннель на TCP (по умолчанию 443), работающий
+параллельно с WireGuard, — подробности и настройки: [docs/happ.md](happ.md).
+
+---
+
 ## Проверка после подключения
 
 | Проверка | Как |

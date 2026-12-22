@@ -40,3 +40,6 @@ android/.idea/
 
 # Android APK artifacts (built in CI, not committed)
 android/artifacts/
+
+# Signing keystore + passwords (NEVER commit private keys)
+android/keystore/

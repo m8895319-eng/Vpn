@@ -70,6 +70,17 @@ export default function Settings() {
 
   if (!settings) return <div className="empty"><span className="spin" /></div>;
 
+  const subUrl = settings.happ_subscription_token
+    ? `${window.location.origin}/api/subscription/${settings.happ_subscription_token}`
+    : '';
+  const copySub = async () => {
+    if (!subUrl) return;
+    try {
+      await navigator.clipboard.writeText(subUrl);
+      toast('Subscription URL copied — paste it in Happ → + → import');
+    } catch (e) { toast(`Copy failed: ${e.message}`, 'err'); }
+  };
+
   return (
     <>
       <div className="page-head">
@@ -128,6 +139,18 @@ export default function Settings() {
               <button className="btn">Change password</button>
             </div>
           </form>
+
+          <div className="card">
+            <div className="row between">
+              <h2 style={{ margin: 0 }}>Happ subscription</h2>
+              <button className="btn sm" onClick={copySub} disabled={!subUrl}>Copy URL</button>
+            </div>
+            <p className="hint">
+              One <b>vless://</b> link per active device — paste into Happ → + → import.
+              Regenerating keys or blocking a device updates it automatically.
+            </p>
+            <div className="conf-preview" style={{ marginTop: 8 }}>{subUrl || '—'}</div>
+          </div>
 
           <div className="card">
             <div className="row between">

@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, devices, servers, system, users
+from .api import auth, devices, servers, subscription, system, users
 from .config import settings
 from .database import SessionLocal, init_db
 from .models import Admin, ServerNode
@@ -129,6 +129,7 @@ app.include_router(users.router)
 app.include_router(devices.router)
 app.include_router(servers.router)
 app.include_router(system.router)
+app.include_router(subscription.router)  # public Happ subscription (token-gated)
 
 
 @app.get("/api/ping")

@@ -21,6 +21,8 @@ os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ADMIN_USERNAME"] = "admin"
 os.environ["ADMIN_PASSWORD"] = "correct-horse-battery"
 os.environ["WG_USE_SUDO"] = "0"   # never escalate in tests
+os.environ["XRAY_CONFIG_PATH"] = str(_TMP / "xray" / "config.json")
+os.environ["XRAY_USE_SUDO"] = "0"
 os.environ["PUBLIC_ENDPOINT"] = "vpn.example.com"
 os.environ["LOG_LEVEL"] = "WARNING"
 

@@ -131,7 +131,9 @@ curl http://127.0.0.1:8000/health      # {"status":"ok","wg":true,...}
    **Block/Unblock** — мгновенное отключение/включение туннеля; **Delete**.
 4. Блокировка всего пользователя (`Block user`) отключает все его устройства сразу.
 
-Конфиги также доступны через API: `GET /api/devices/{id}/config`, `GET /api/devices/{id}/qr`.
+Конфиги также доступны через API: `GET /api/devices/{id}/config`, `GET /api/devices/{id}/qr`,
+`GET /api/devices/{id}/vless` (+ `/vless-qr`), подписка для Happ — `GET /api/subscription/{token}`
+(см. [docs/happ.md](docs/happ.md)).
 
 ---
 
@@ -146,7 +148,10 @@ curl http://127.0.0.1:8000/health      # {"status":"ok","wg":true,...}
   крипто-ядре (Kotlin); либо официальный «WireGuard» → `+` → *Scan QR*;
 - **iOS** — официальный WireGuard-клиент → `+` → *Scan QR* → включить туннель;
 - **Windows / macOS** — официальный WireGuard-клиент → *Import tunnel from file* → выбрать скачанный `.conf`;
-- **Linux** — `sudo wg-quick up ./my.conf` или импорт в NetworkManager/KDE.
+- **Linux** — `sudo wg-quick up ./my.conf` или импорт в NetworkManager/KDE;
+- **Happ / Xray-клиенты** (v2rayN, sing-box, Throne…) — вкладка
+  **Happ / VLESS** в карточке устройства или подписка из **Settings**:
+  `vless://`-ссылка, QR и подписка; подробности — [docs/happ.md](docs/happ.md).
 
 Проверка: включите туннель и откройте [2ip.ru](https://2ip.ru) — должен отображаться IP сервера VPN;
 проверка DNS-утечек: [dnsleaktest.com](https://dnsleaktest.com).

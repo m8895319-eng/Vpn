@@ -6,6 +6,8 @@ import { useToast } from '../App.jsx';
 function DeviceModal({ device, onClose, onChanged }) {
   const [qr, setQr] = useState('');
   const [conf, setConf] = useState('');
+  const [happQr, setHappQr] = useState('');
+  const [happLink, setHappLink] = useState('');
   const [tab, setTab] = useState('qr');
   const [error, setError] = useState('');
   const toast = useToast();
@@ -13,6 +15,9 @@ function DeviceModal({ device, onClose, onChanged }) {
   useEffect(() => {
     api(`/api/devices/${device.id}/qr`).then((d) => setQr(d.png_base64)).catch((e) => setError(e.message));
     api(`/api/devices/${device.id}/config`).then(setConf).catch(() => {});
+    api(`/api/devices/${device.id}/vless-qr`)
+      .then((d) => { setHappQr(d.png_base64); setHappLink(d.link); })
+      .catch(() => {});
   }, [device.id]);
 
   const dl = async () => {
@@ -20,6 +25,14 @@ function DeviceModal({ device, onClose, onChanged }) {
       await downloadFile(`/api/devices/${device.id}/config`, `device-${device.id}.conf`);
       toast('Config downloaded');
     } catch (e) { toast(e.message, 'err'); }
+  };
+
+  const copyHapp = async () => {
+    if (!happLink) return;
+    try {
+      await navigator.clipboard.writeText(happLink);
+      toast('Happ link copied — paste it in Happ with +');
+    } catch (e) { toast(`Copy failed: ${e.message}`, 'err'); }
   };
 
   return (
@@ -31,12 +44,17 @@ function DeviceModal({ device, onClose, onChanged }) {
         <div className="row" style={{ marginTop: 8 }}>
           <button className={`btn sm ${tab === 'qr' ? 'primary' : ''}`} onClick={() => setTab('qr')}>QR code</button>
           <button className={`btn sm ${tab === 'conf' ? 'primary' : ''}`} onClick={() => setTab('conf')}>Config file</button>
+          <button className={`btn sm ${tab === 'happ' ? 'primary' : ''}`} onClick={() => setTab('happ')}>Happ / VLESS</button>
           <button className="btn sm success" onClick={dl}>Download .conf</button>
+          <button className="btn sm" onClick={copyHapp} disabled={!happLink}>Copy Happ link</button>
         </div>
         {error && <div className="error-box">{error}</div>}
         {tab === 'qr' && qr && <img className="qr-img" src={qr} alt="WireGuard config QR" />}
         {tab === 'qr' && qr && <p style={{ textAlign: 'center' }}>Scan with the WireGuard app (iOS / Android)</p>}
         {tab === 'conf' && <div className="conf-preview">{conf}</div>}
+        {tab === 'happ' && happQr && <img className="qr-img" src={happQr} alt="Happ VLESS QR" />}
+        {tab === 'happ' && happQr && <p style={{ textAlign: 'center' }}>Scan with Happ → + → QR, or use “Copy Happ link”</p>}
+        {tab === 'happ' && happLink && <div className="conf-preview">{happLink}</div>}
       </div>
     </div>
   );

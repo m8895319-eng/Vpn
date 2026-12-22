@@ -8,6 +8,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PANEL_PORT="${PANEL_PORT:-8000}"
 WG_PORT="${WG_PORT:-51820}"
+XRAY_PORT="${XRAY_PORT:-443}"
 ADMIN_USER="${ADMIN_USER:-admin}"
 
 log()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
@@ -80,14 +81,37 @@ if command -v ufw >/dev/null 2>&1; then
   ufw allow OpenSSH >/dev/null 2>&1 || true
   ufw allow "${WG_PORT}/udp" comment 'WireGuard' >/dev/null
   ufw allow "${PANEL_PORT}/tcp" comment 'VPN panel' >/dev/null
+  ufw allow "${XRAY_PORT}/tcp" comment 'Xray REALITY (Happ)' >/dev/null
   ufw --force enable >/dev/null
 else
   iptables -C INPUT -p udp --dport "${WG_PORT}" -j ACCEPT 2>/dev/null || \
     iptables -A INPUT -p udp --dport "${WG_PORT}" -j ACCEPT
   iptables -C INPUT -p tcp --dport "${PANEL_PORT}" -j ACCEPT 2>/dev/null || \
     iptables -A INPUT -p tcp --dport "${PANEL_PORT}" -j ACCEPT
+  iptables -C INPUT -p tcp --dport "${XRAY_PORT}" -j ACCEPT 2>/dev/null || \
+    iptables -A INPUT -p tcp --dport "${XRAY_PORT}" -j ACCEPT
 fi
-ok "firewall rules in place (WireGuard ${WG_PORT}/udp, panel ${PANEL_PORT}/tcp)"
+ok "firewall rules in place (WireGuard ${WG_PORT}/udp, panel ${PANEL_PORT}/tcp, Xray ${XRAY_PORT}/tcp)"
+
+# ---------------------------------------------------------------- xray (Happ)
+log "Installing Xray-core (VLESS+REALITY for Happ / proxy clients)"
+if ! command -v xray >/dev/null 2>&1; then
+  bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+fi
+mkdir -p /usr/local/etc/xray
+# Placeholder config so the unit starts immediately; the panel rewrites this
+# file with the real REALITY inbound (active devices) on every change.
+if [[ ! -f /usr/local/etc/xray/config.json ]]; then
+  cat >/usr/local/etc/xray/config.json <<'EOF'
+{
+  "log": { "loglevel": "warning" },
+  "inbounds": [],
+  "outbounds": [ { "protocol": "freedom", "tag": "direct" } ]
+}
+EOF
+fi
+systemctl enable --now xray >/dev/null 2>&1 || true
+ok "xray ready ($(xray version 2>/dev/null | head -1 || echo 'service enabled'))"
 
 # ------------------------------------------------------------ systemd unit
 log "Installing systemd services"

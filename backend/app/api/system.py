@@ -11,6 +11,7 @@ from ..database import get_db
 from ..deps import enforce_api_rate_limit, get_current_admin
 from ..models import Admin, AuditLog, Setting
 from ..schemas import SettingsUpdate
+from ..services import appsettings
 from ..services.audit import audit
 from ..services.backup import create_backup, list_backups
 from ..services.stats import dashboard as dashboard_stats
@@ -78,6 +79,10 @@ def _settings_dict(db: Session) -> dict:
         "admin_panel": "protected by JWT + rate limiting",
         "api_rate_limit": settings.API_RATE_LIMIT,
         "login_rate_limit": settings.LOGIN_RATE_LIMIT,
+        # Happ / VLESS sidecar
+        "xray_port": settings.XRAY_PORT,
+        "xray_sni": settings.XRAY_SNI,
+        "happ_subscription_token": appsettings.get_subscription_token(),
     }
 
 

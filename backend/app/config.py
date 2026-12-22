@@ -54,6 +54,15 @@ class Settings:
     WG_USE_SUDO = _env("WG_USE_SUDO", "auto")  # auto | 1 | 0
     PUBLIC_ENDPOINT = _env("PUBLIC_ENDPOINT")
 
+    # --- xray (VLESS+REALITY sidecar for Happ / proxy clients) ---
+    XRAY_PORT = _int_env("XRAY_PORT", 443)
+    XRAY_SNI = _env("XRAY_SNI", "www.microsoft.com")
+    XRAY_BIN = _env("XRAY_BIN", "xray")
+    XRAY_CONFIG_PATH = Path(
+        _env("XRAY_CONFIG_PATH", "/usr/local/etc/xray/config.json")
+    )
+    XRAY_USE_SUDO = _env("XRAY_USE_SUDO", "auto")  # auto | 1 | 0
+
     # --- http ---
     CORS_ORIGINS = [o.strip() for o in _env("CORS_ORIGINS", "").split(",") if o.strip()]
     LOG_LEVEL = _env("LOG_LEVEL", "INFO")
