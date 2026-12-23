@@ -1,0 +1,17 @@
+# WireGuard SERVER configuration — EXAMPLE (rendered automatically at runtime
+# by the backend into configs/wireguard/wg0.conf; keys are generated per install).
+#
+# Fields below mirror what the control panel manages.
+
+[Interface]
+PrivateKey = <SERVER_PRIVATE_KEY_GENERATED_ON_INSTALL>
+Address = 10.66.0.1/24
+ListenPort = 51820
+MTU = 1420
+PostUp = iptables -t nat -A POSTROUTING -s 10.66.0.0/24 -o eth0 -j MASQUERADE; iptables -A INPUT -i %i -j ACCEPT; iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT
+PostDown = iptables -t nat -D POSTROUTING -s 10.66.0.0/24 -o eth0 -j MASQUERADE; iptables -D INPUT -i %i -j ACCEPT; iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -m state --state RELATED,ESTABLISHED -j ACCEPT
+
+# Peers are managed dynamically by the control panel (`wg set wg0 peer ...`):
+# [Peer]
+# PublicKey = <DEVICE_PUBLIC_KEY>
+# AllowedIPs = 10.66.0.2/32

@@ -1,0 +1,107 @@
+name: android-release
+
+# Auto-publish on every android-v* tag:
+#   git tag android-v1.2.0 && git push origin android-v1.2.0
+# Release asset priority:
+#   1. app-release.apk  — signed (maintainer-signed copy on android-apk branch,
+#                          or CI-signed when ANDROID_KEYSTORE_* secrets are set)
+#   2. app-release-unsigned.apk — fallback (sign with tools/apk_v2_sign.py)
+
+on:
+  push:
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SIGNING_STORE_FILE: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && 'keystore.jks' || '' }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Restore signing keystore (if configured)
+        if: env.SIGNING_STORE_FILE != ''
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: echo "$KS_B64" | base64 -d > keystore.jks
+
+      - name: Build APKs
+        working-directory: android
+        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Fetch maintainer-signed APK from android-apk branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/br && cd /tmp/br
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin android-apk || { echo "no android-apk branch yet"; exit 0; }
+          git checkout -q FETCH_HEAD -- app-release.apk 2>/dev/null || echo "no signed app-release.apk on branch"
+          if [ -f app-release.apk ]; then
+            cp app-release.apk "$GITHUB_WORKSPACE/signed-from-branch.apk"
+          fi
+
+      - name: Create / update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          # choose the best asset
+          ASSET=""
+          NAME=""
+          if [ -f signed-from-branch.apk ]; then
+            cp signed-from-branch.apk app-release.apk && ASSET=app-release.apk && NAME="signed"
+          elif [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            ASSET=android/app/build/outputs/apk/release/app-release.apk && NAME="CI-signed"
+          else
+            ASSET=$(ls android/app/build/outputs/apk/release/app-release-unsigned.apk) && NAME="unsigned"
+          fi
+          echo "asset: $ASSET ($NAME)"
+          VERSION=$(grep versionName android/app/build.gradle.kts | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          NOTES="WireGate VPN $VERSION for Android 8+. Asset: $NAME. Install: open APK → allow unknown sources. Panel URL: http://<your-server>:8000 (emulator http://10.0.2.2:8000), login admin. Source: tag $TAG. Signature: v1+v2 (tools/apk_v2_sign.py, keystore android/keystore/upload.jks — fingerprint in docs/android.md)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "WireGate VPN $VERSION" --notes "$NOTES"
+          fi
+
+      - name: Update android-apk branch with fresh builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p /tmp/pub && cd /tmp/pub
+          git init -q
+          git config user.email "ci@wiregate.local"
+          git config user.name "wiregate-ci"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin android-apk && git checkout -q FETCH_HEAD || true
+          # app-release.apk intentionally NOT deleted — signed copy survives;
+          # CI-signed output (present only when secrets configured) overwrites it
+          rm -f app-debug.apk app-release-unsigned.apk
+          cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/debug/app-debug.apk .
+          cp "$GITHUB_WORKSPACE"/android/app/build/outputs/apk/release/*.apk .
+          git add -A
+          git commit -qm "APKs for $GITHUB_REF_NAME ($GITHUB_RUN_ID)" || true
+          git push -q --force origin HEAD:android-apk

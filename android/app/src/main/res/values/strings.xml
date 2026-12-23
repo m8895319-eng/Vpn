@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WireGate VPN</string>
+    <string name="vpn_channel_name">VPN tunnel</string>
+    <string name="vpn_channel_desc">Shows the state of the WireGate VPN tunnel</string>
+    <string name="notif_connecting">Connecting to VPN…</string>
+    <string name="notif_connected">VPN connected — traffic is encrypted</string>
+    <string name="notif_disconnected">VPN disconnected</string>
+</resources>

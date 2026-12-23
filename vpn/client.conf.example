@@ -1,0 +1,18 @@
+# WireGuard CLIENT configuration — EXAMPLE.
+# Real configs are generated per-device by the control panel
+# (Users → device → Config / QR) and look like this:
+
+[Interface]
+# Unique private key — never reused between devices
+PrivateKey = <DEVICE_PRIVATE_KEY>
+Address = 10.66.0.5/24
+DNS = 1.1.1.1, 9.9.9.9
+MTU = 1420
+
+[Peer]
+# Server's public key
+PublicKey = <SERVER_PUBLIC_KEY>
+Endpoint = vpn.example.com:51820
+# Full tunnel: all traffic (including DNS) goes through the VPN
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25

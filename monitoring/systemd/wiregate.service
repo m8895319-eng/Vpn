@@ -1,0 +1,19 @@
+[Unit]
+Description=WireGate VPN control panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/Vpn
+EnvironmentFile=-/opt/Vpn/.env
+ExecStart=/opt/Vpn/.venv/bin/python backend/run.py --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
