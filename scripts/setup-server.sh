@@ -42,6 +42,20 @@ EOF
 sysctl --system >/dev/null
 ok "sysctl applied"
 
+# ---------------------------------------------------------------- swap
+# Cheap VPS ship with 1 GB RAM: swap guards the panel/xray against OOM.
+if ! swapon --show 2>/dev/null | grep -q .; then
+  log "Creating 1G swapfile"
+  if [[ ! -f /swapfile ]]; then
+    fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+  fi
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  ok "swap enabled (1G)"
+fi
+
 # ---------------------------------------------------------------- backend
 log "Preparing backend (venv + dependencies)"
 cd "$REPO_DIR"
