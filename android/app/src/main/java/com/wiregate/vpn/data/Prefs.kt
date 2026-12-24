@@ -78,6 +78,32 @@ class Prefs(context: Context) {
         sp.edit().remove("token").remove("username").apply()
     }
 
+    // ---------------------------------------------------- split tunneling
+    /**
+     * Packages that BYPASS the VPN (user unchecked them on the Apps screen).
+     * Empty set = everything goes through the tunnel (default).
+     */
+    fun bypassedPackages(): Set<String> =
+        (sp.getString("bypass_packages", "") ?: "")
+            .split('\n')
+            .filter { it.isNotBlank() }
+            .toSet()
+
+    fun setBypassedPackages(pkgs: Set<String>) {
+        sp.edit()
+            .putString("bypass_packages", pkgs.sorted().joinToString("\n"))
+            .apply()
+    }
+
+    /** Last connected config — lets the Apps screen restart the tunnel to apply changes. */
+    var lastConfig: String
+        get() = sp.getString("last_config", "") ?: ""
+        set(v) = sp.edit().putString("last_config", v).apply()
+
+    var lastConfigName: String
+        get() = sp.getString("last_config_name", "WireGate VPN") ?: "WireGate VPN"
+        set(v) = sp.edit().putString("last_config_name", v).apply()
+
     data class SavedConfig(
         val id: Int,
         val name: String,
