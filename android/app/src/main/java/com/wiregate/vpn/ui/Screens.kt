@@ -940,13 +940,14 @@ fun SettingsScreen(onLogout: () -> Unit) {
                 color = MaterialTheme.colorScheme.secondary,
             )
         } else {
+            val crashText: String = crash ?: ""
             Text(
                 "Last crash",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
             Text(
-                crash.take(6000),
+                crashText.take(6000),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
@@ -955,7 +956,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "WireGate VPN crash report")
-                        putExtra(Intent.EXTRA_TEXT, crash)
+                        putExtra(Intent.EXTRA_TEXT, crashText)
                     }
                     runCatching {
                         context.startActivity(Intent.createChooser(send, "Share crash report"))
