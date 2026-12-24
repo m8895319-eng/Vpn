@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wiregate.vpn.CrashLog
 import com.wiregate.vpn.Session
+import com.wiregate.vpn.TunnelLog
 import com.wiregate.vpn.data.Prefs
 import com.wiregate.vpn.vpn.VpnState
 import com.wiregate.vpn.vpn.WgVpnService
@@ -971,6 +972,40 @@ fun SettingsScreen(onLogout: () -> Unit) {
 
         HorizontalDivider()
 
+        var tunnelLog by remember { mutableStateOf(TunnelLog.read(context)) }
+        Text("Tunnel log", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "What the VPN service sent and received during the last attempt.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val tunnelText: String = tunnelLog ?: "empty — press Connect first, then come back here"
+        Text(
+            tunnelText.takeLast(4000),
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "WireGate VPN tunnel log")
+                    putExtra(Intent.EXTRA_TEXT, tunnelText)
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(send, "Share tunnel log"))
+                }
+            }) { Text("Share log") }
+            OutlinedButton(onClick = {
+                TunnelLog.clear(context)
+                tunnelLog = null
+            }) { Text("Clear") }
+            OutlinedButton(onClick = {
+                tunnelLog = TunnelLog.read(context)
+            }) { Text("Refresh") }
+        }
+
+        HorizontalDivider()
+
         Button(
             onClick = {
                 stopVpn(context)
@@ -988,7 +1023,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
         }
 
         Text(
-            "WireGate VPN 1.3.0\nCrypto core: pure Kotlin (BLAKE2s · X25519 · " +
+            "WireGate VPN 1.3.1\nCrypto core: pure Kotlin (BLAKE2s · X25519 · " +
                 "ChaCha20-Poly1305), verified against independent Python oracles " +
                 "and a live kernel WireGuard handshake.",
             style = MaterialTheme.typography.bodySmall,

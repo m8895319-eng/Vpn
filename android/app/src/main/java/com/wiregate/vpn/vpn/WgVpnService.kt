@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.wiregate.vpn.CrashLog
 import com.wiregate.vpn.MainActivity
+import com.wiregate.vpn.TunnelLog
 import com.wiregate.vpn.R
 import com.wiregate.vpn.data.Prefs
 import com.wiregate.wgcore.WgConfig
@@ -46,6 +47,8 @@ class WgVpnService : VpnService() {
     private var udp: DatagramSocket? = null
     private var engine: WireGuardEngine? = null
     private val active = AtomicBoolean(false)
+    @Volatile private var peerAddr: InetAddress? = null
+    private val sendCount = java.util.concurrent.atomic.AtomicInteger(0)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Enter the foreground immediately: startForegroundService() gives us
@@ -103,6 +106,9 @@ class WgVpnService : VpnService() {
 
     private fun connectInner(cfgText: String, displayName: String) {
         teardown()
+        sendCount.set(0)
+        peerAddr = null
+        TunnelLog.line(this, "--- connect \"$displayName\" ---")
 
         val config = try {
             WgConfig.parse(cfgText)
@@ -160,12 +166,26 @@ class WgVpnService : VpnService() {
         }
 
         // ---- protected UDP socket
+        val resolved = try {
+            InetAddress.getByName(config.peer.endpoint.substringBeforeLast(':'))
+        } catch (t: Throwable) {
+            fail("cannot resolve ${config.peer.endpoint}: ${t.message}")
+            return
+        }
+        val peerPort = config.peer.endpoint.substringAfterLast(':').toIntOrNull() ?: 0
+        TunnelLog.line(
+            this,
+            "endpoint ${config.peer.endpoint} -> ${resolved.hostAddress}:$peerPort " +
+                "local=${config.iface.address} mtu=${config.iface.mtu}",
+        )
         val sock = DatagramSocket()
         if (!protect(sock)) {
             fd.close()
             fail("protect(socket) failed")
             return
         }
+        peerAddr = resolved
+        TunnelLog.line(this, "udp socket up: local port ${sock.localPort} (protected)")
 
         val eng = try {
             WireGuardEngine(cfgText)
@@ -200,14 +220,18 @@ class WgVpnService : VpnService() {
 
     private fun sendDatagram(wire: ByteArray, eng: WireGuardEngine, sock: DatagramSocket) {
         try {
-            sock.send(
-                DatagramPacket(
-                    wire, wire.size,
-                    InetAddress.getByName(eng.endpoint), eng.endpointPortInt,
-                ),
-            )
-        } catch (e: Exception) {
-            // endpoint may be unreachable yet — control loop retries
+            val addr = peerAddr ?: InetAddress.getByName(eng.endpoint).also { peerAddr = it }
+            sock.send(DatagramPacket(wire, wire.size, addr, eng.endpointPortInt))
+            val n = sendCount.incrementAndGet()
+            if (n <= 3 || n % 25 == 0) {
+                TunnelLog.line(
+                    this,
+                    "tx #$n ${wire.size}B -> ${addr.hostAddress}:${eng.endpointPortInt} " +
+                        "type=${wire[0].toInt() and 0xff}",
+                )
+            }
+        } catch (t: Throwable) {
+            TunnelLog.line(this, "tx FAILED ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
@@ -219,7 +243,13 @@ class WgVpnService : VpnService() {
             while (active.get()) {
                 val n = input.read(buf)
                 if (n <= 0) continue
-                val wire = eng.wrapPacket(buf.copyOf(n)) ?: continue
+                val wire = eng.wrapPacket(buf.copyOf(n))
+                if (wire == null) {
+                    if (sendCount.get() < 3) {
+                        TunnelLog.line(this, "tun: ${n}B dropped (no session yet)")
+                    }
+                    continue
+                }
                 sendDatagram(wire, eng, sock)
             }
         } catch (e: Exception) {
@@ -239,6 +269,10 @@ class WgVpnService : VpnService() {
                     if (!active.get()) break
                     continue
                 }
+                TunnelLog.line(
+                    this,
+                    "rx ${packet.length}B from ${packet.address?.hostAddress}:${packet.port}",
+                )
                 val handled = eng.handleDatagram(buf.copyOf(packet.length))
                 when (handled.kind) {
                     WireGuardEngine.InputKind.DATA -> {
@@ -251,7 +285,8 @@ class WgVpnService : VpnService() {
                             }
                         }
                     }
-                    WireGuardEngine.InputKind.HANDSHAKE_COMPLETE ->
+                    WireGuardEngine.InputKind.HANDSHAKE_COMPLETE -> {
+                        TunnelLog.line(this, "handshake complete")
                         VpnState.update {
                             it.copy(
                                 status = VpnState.Status.CONNECTED,
@@ -259,6 +294,7 @@ class WgVpnService : VpnService() {
                                 error = "",
                             )
                         }
+                    }
                     else -> {}
                 }
             }
