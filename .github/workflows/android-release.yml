@@ -45,7 +45,12 @@ jobs:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: echo "$KS_B64" | base64 -d > keystore.jks
 
+      # The release itself only needs an APK; the build is best-effort so a
+      # flaky runner never blocks publishing the maintainer-signed APK that is
+      # already on the android-apk branch.
       - name: Build APKs
+        id: build
+        continue-on-error: true
         working-directory: android
         run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
 
@@ -60,6 +65,13 @@ jobs:
           git checkout -q FETCH_HEAD -- app-release.apk 2>/dev/null || echo "no signed app-release.apk on branch"
           if [ -f app-release.apk ]; then
             cp app-release.apk "$GITHUB_WORKSPACE/signed-from-branch.apk"
+          fi
+
+      - name: Check we have something to publish
+        run: |
+          if [ ! -f signed-from-branch.apk ] &&              [ ! -f android/app/build/outputs/apk/release/app-release.apk ] &&              [ ! -f android/app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            echo "::error::no APK to publish (build failed and android-apk branch has no signed copy)"
+            exit 1
           fi
 
       - name: Create / update release
@@ -87,6 +99,7 @@ jobs:
           fi
 
       - name: Update android-apk branch with fresh builds
+        if: steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
