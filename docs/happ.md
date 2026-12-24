@@ -127,3 +127,45 @@ nothing) and `/api/devices/<id>/vless` has no working link.
    `grep -m1 '"port"' "$XRAY_CONFIG_PATH"`.
 3. `xray run -test` failures are logged before the panel refuses to restart Xray,
    so the previous (working) config keeps serving.
+
+## Self-test: "Happ says connected but nothing loads"
+
+One command checks the whole chain on the server and prints a verdict:
+
+```bash
+bash scripts/xray-selftest.sh
+```
+
+It verifies, in order:
+
+1. `xray.service` is active and the socket is listening (`ss -ltn`);
+2. the inbound really is VLESS + REALITY (a fresh install ships
+   `{"inbounds": []}`, which serves nothing);
+3. the public key derived from the server's `privateKey` — and that value is
+   what every client must have in `pbk`; a mismatch is the classic
+   "connected, no traffic" (the handshake falls back to the camouflage site,
+   which is why `https://<ip>:<port>` in a browser shows, e.g., a Microsoft or
+   Akamai page even when nothing else works);
+4. the links the panel serves (`/api/devices/<id>/vless`) vs the running config:
+   `pbk`, `sid`, `sni`, `security`, `flow`, port per device;
+5. end to end: it starts a second Xray as a REALITY client on
+   `127.0.0.1:10819`, opens a SOCKS proxy and fetches `api.ipify.org` through
+   the tunnel. The public IP coming back proves the server + keys + link are
+   all valid, i.e. the remaining problem is on the phone.
+
+The verdict always prints a canonical `vless://` link built from the *running*
+config, so it can be pasted into Happ even if the panel's copy has drifted.
+If the panel link differs from it, `systemctl restart wiregate` re-pushes the
+config from the stored secrets and the two agree again.
+
+### Phone-side checklist (when the server self-test is green)
+
+* In Happ the **selected** server must be the WireGate one. Happ happily keeps
+  other subscriptions (e.g. "Auto select", "Germany – Frankfurt") and will
+  route through whichever entry is highlighted — traffic then dies with the
+  server being fine.
+* Profile must show: port = `XRAY_PORT`, flow `xtls-rprx-vision`, TLS
+  `reality`, SNI = `XRAY_SNI`, non-empty `PublicKey`, 8-hex `shortId`.
+* Another VPN app / private DNS (`*.dns.google`, AdGuard) on the phone can
+  break the tunnel: disable private DNS while testing.
+* Test with `https://2ip.ru` — it must show the server IP.
