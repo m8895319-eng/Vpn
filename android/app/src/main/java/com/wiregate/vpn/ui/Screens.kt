@@ -76,8 +76,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.wiregate.vpn.CrashLog
 import com.wiregate.vpn.Session
 import com.wiregate.vpn.data.Prefs
 import com.wiregate.vpn.vpn.VpnState
@@ -115,23 +117,34 @@ fun rememberConnectVpn(): (cfgText: String, name: String) -> Unit {
 
 fun launchVpn(context: Context, cfgText: String, name: String) {
     val prefs = Prefs(context)
-    prefs.lastConfig = cfgText
-    prefs.lastConfigName = name
+    runCatching {
+        prefs.lastConfig = cfgText
+        prefs.lastConfigName = name
+    }
     val intent = Intent(context, WgVpnService::class.java)
         .setAction(WgVpnService.ACTION_CONNECT)
         .putExtra(WgVpnService.EXTRA_CONFIG, cfgText)
         .putExtra(WgVpnService.EXTRA_NAME, name)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        context.startForegroundService(intent)
-    } else {
-        context.startService(intent)
+    try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+    } catch (t: Throwable) {
+        VpnState.status(
+            VpnState.Status.ERROR,
+            "Cannot start VPN service: ${t.javaClass.simpleName}: ${t.message}",
+        )
     }
 }
 
 fun stopVpn(context: Context) {
-    context.startService(
-        Intent(context, WgVpnService::class.java).setAction(WgVpnService.ACTION_DISCONNECT),
-    )
+    runCatching {
+        context.startService(
+            Intent(context, WgVpnService::class.java).setAction(WgVpnService.ACTION_DISCONNECT),
+        )
+    }
 }
 
 fun humanBytes(n: Long): String {
@@ -152,7 +165,7 @@ fun humanBytes(n: Long): String {
 fun LoginScreen(onLoggedIn: () -> Unit) {
     val context = LocalContext.current
     var url by remember {
-        mutableStateOf(Session.prefs.panelUrl.ifEmpty { "http://10.0.2.2:8000" })
+        mutableStateOf(Session.prefs.panelUrl.ifEmpty { "http://10.0.2.2:8080" })
     }
     var user by remember { mutableStateOf("admin") }
     var pass by remember { mutableStateOf("") }
@@ -244,7 +257,7 @@ fun LoginScreen(onLoggedIn: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            "Emulator default: http://10.0.2.2:8000\nDevice: http://<your-server>:8000",
+            "Emulator default: http://10.0.2.2:8080\nDevice: http://<your-server>:8080",
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
@@ -577,7 +590,7 @@ private fun UserCard(
                     (0 until arr.length()).map { arr.getJSONObject(it) }
                 }
             } catch (e: Exception) {
-                // keep empty
+                onSaved("Devices load failed: ${e.message}")
             }
         }
     }
@@ -632,8 +645,9 @@ private fun DeviceRow(
 ) {
     val scope = rememberCoroutineScope()
     val name = dev.optString("name", "device-${dev.optInt("id")}")
-    val ip = dev.optString("ip", "")
-    val blocked = dev.optBoolean("blocked", false)
+    val ip = dev.optString("assigned_ip", dev.optString("ip", ""))
+    val blocked = dev.optBoolean("blocked", false) ||
+        dev.optString("status", "active").equals("blocked", ignoreCase = true)
     var busy by remember { mutableStateOf(false) }
 
     Column {
@@ -913,6 +927,49 @@ fun SettingsScreen(onLogout: () -> Unit) {
 
         HorizontalDivider()
 
+        var crash by remember { mutableStateOf(CrashLog.read(context)) }
+        Text("Diagnostics", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "If the app ever closes unexpectedly, the reason is stored here.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (crash == null) {
+            Text(
+                "No crash recorded ✓",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        } else {
+            Text(
+                "Last crash",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                crash.take(6000),
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "WireGate VPN crash report")
+                        putExtra(Intent.EXTRA_TEXT, crash)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(send, "Share crash report"))
+                    }
+                }) { Text("Share log") }
+                OutlinedButton(onClick = {
+                    CrashLog.clear(context)
+                    crash = null
+                }) { Text("Clear") }
+            }
+        }
+
+        HorizontalDivider()
+
         Button(
             onClick = {
                 stopVpn(context)
@@ -930,7 +987,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
         }
 
         Text(
-            "WireGate VPN 1.0.0\nCrypto core: pure Kotlin (BLAKE2s · X25519 · " +
+            "WireGate VPN 1.3.0\nCrypto core: pure Kotlin (BLAKE2s · X25519 · " +
                 "ChaCha20-Poly1305), verified against independent Python oracles " +
                 "and a live kernel WireGuard handshake.",
             style = MaterialTheme.typography.bodySmall,

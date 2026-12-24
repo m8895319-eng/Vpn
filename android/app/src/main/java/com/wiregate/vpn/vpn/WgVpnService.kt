@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import com.wiregate.vpn.CrashLog
 import com.wiregate.vpn.MainActivity
 import com.wiregate.vpn.R
 import com.wiregate.vpn.data.Prefs
@@ -47,11 +48,30 @@ class WgVpnService : VpnService() {
     private val active = AtomicBoolean(false)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Enter the foreground immediately: startForegroundService() gives us
+        // only a few seconds, and the tunnel setup below needs more than that.
+        if (intent?.action == ACTION_CONNECT) {
+            val name = intent.getStringExtra(EXTRA_NAME) ?: "WireGate VPN"
+            VpnState.set(
+                VpnState.Snapshot(
+                    status = VpnState.Status.CONNECTING,
+                    sessionName = name,
+                ),
+            )
+            runCatching { startForegroundCompat(name) }
+        }
         when (intent?.action) {
             ACTION_CONNECT -> {
                 val cfgText = intent.getStringExtra(EXTRA_CONFIG)
                 val name = intent.getStringExtra(EXTRA_NAME) ?: "WireGate VPN"
-                if (cfgText != null) connect(cfgText, name)
+                if (cfgText != null) {
+                    // never do config parsing / socket work on the main thread
+                    thread(name = "wg-connect", isDaemon = true) {
+                        connect(cfgText, name)
+                    }
+                } else {
+                    fail("Empty config")
+                }
             }
             ACTION_DISCONNECT -> disconnect()
         }
@@ -63,13 +83,31 @@ class WgVpnService : VpnService() {
     }
 
     // ------------------------------------------------------------------ connect
+    /** Any escaping Throwable is captured as an ERROR state, never a crash. */
     private fun connect(cfgText: String, displayName: String) {
-        disconnect()
+        try {
+            connectInner(cfgText, displayName)
+        } catch (t: Throwable) {
+            runCatching { CrashLog.record(this, Thread.currentThread(), t) }
+            fail("Connect failed: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /** Stops the tunnel and the service, reporting [message] as an error. */
+    private fun fail(message: String) {
+        teardown()
+        VpnState.status(VpnState.Status.ERROR, message)
+        runCatching { stopForegroundCompat() }
+        stopSelf()
+    }
+
+    private fun connectInner(cfgText: String, displayName: String) {
+        teardown()
 
         val config = try {
             WgConfig.parse(cfgText)
         } catch (e: Exception) {
-            VpnState.status(VpnState.Status.ERROR, "Bad config: ${e.message}")
+            fail("Bad config: ${e.message}")
             return
         }
 
@@ -113,11 +151,11 @@ class WgVpnService : VpnService() {
         val fd = try {
             builder.establish()
         } catch (e: Exception) {
-            VpnState.status(VpnState.Status.ERROR, "TUN establish failed: ${e.message}")
+            fail("TUN establish failed: ${e.message}")
             return
         }
         if (fd == null) {
-            VpnState.status(VpnState.Status.ERROR, "VPN permission not granted")
+            fail("VPN permission not granted")
             return
         }
 
@@ -125,7 +163,7 @@ class WgVpnService : VpnService() {
         val sock = DatagramSocket()
         if (!protect(sock)) {
             fd.close()
-            VpnState.status(VpnState.Status.ERROR, "protect(socket) failed")
+            fail("protect(socket) failed")
             return
         }
 
@@ -134,7 +172,7 @@ class WgVpnService : VpnService() {
         } catch (e: Exception) {
             fd.close()
             sock.close()
-            VpnState.status(VpnState.Status.ERROR, "Engine init failed: ${e.message}")
+            fail("Engine init failed: ${e.message}")
             return
         }
 
@@ -151,8 +189,6 @@ class WgVpnService : VpnService() {
                 endpoint = config.peer.endpoint,
             ),
         )
-
-        startForegroundCompat(displayName)
 
         // first initiation right away
         sendDatagram(eng.createInitiation(), eng, sock)
@@ -273,7 +309,8 @@ class WgVpnService : VpnService() {
     }
 
     // ------------------------------------------------------------------ stop
-    private fun disconnect() {
+    /** Releases sockets/fd. Never stops the service itself — connect() reuses it. */
+    private fun teardown() {
         active.set(false)
         running = false
         try {
@@ -287,13 +324,18 @@ class WgVpnService : VpnService() {
         udp = null
         tun = null
         engine = null
+    }
+
+    private fun disconnect() {
+        teardown()
         VpnState.status(VpnState.Status.DISCONNECTED)
-        stopForegroundCompat()
+        runCatching { stopForegroundCompat() }
         stopSelf()
     }
 
     override fun onDestroy() {
-        disconnect()
+        teardown()
+        VpnState.status(VpnState.Status.DISCONNECTED)
         super.onDestroy()
     }
 
