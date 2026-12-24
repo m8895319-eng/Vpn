@@ -152,7 +152,70 @@ class WireGuardManager:
                 key_file.unlink(missing_ok=True)
             # runtime sysctls (best effort — provisioning script does it persistently)
             self._enable_forwarding()
+            # NAT so tunnelled traffic can actually leave the box
+            try:
+                self.ensure_nat()
+            except WireGuardError as exc:
+                log.warning("NAT setup failed: %s", exc)
             log.info("interface %s is up on %s", iface, server_ip)
+
+    def egress_interface(self) -> str:
+        """Default-route interface (eth0/ens3/enp1s0/...), target of MASQUERADE."""
+        proc = run_cmd([_IP_BIN, "route", "show", "default"], check=False)
+        match = re.search(r"\bdev\s+(\S+)", proc.stdout or "")
+        return match.group(1) if match else "eth0"
+
+    def ensure_nat(self) -> list[str]:
+        """Install NAT + FORWARD rules so clients can reach the internet.
+
+        Without these the handshake succeeds (the tunnel is "connected") but no
+        packet ever leaves the server — the classic "VPN up, nothing loads".
+        Idempotent: every rule is checked with ``-C`` before being added.
+        """
+        iptables = shutil.which("iptables")
+        if not iptables:
+            log.warning(
+                "iptables not found: clients will connect but cannot reach the internet"
+            )
+            return []
+        iface = settings.WG_INTERFACE
+        subnet = str(settings.network())
+        egress = self.egress_interface()
+        wanted = [
+            (
+                "masquerade",
+                ["-t", "nat", "-C", "POSTROUTING", "-s", subnet, "-o", egress, "-j", "MASQUERADE"],
+                ["-t", "nat", "-A", "POSTROUTING", "-s", subnet, "-o", egress, "-j", "MASQUERADE"],
+            ),
+            (
+                "forward-in",
+                ["-C", "FORWARD", "-i", iface, "-j", "ACCEPT"],
+                ["-A", "FORWARD", "-i", iface, "-j", "ACCEPT"],
+            ),
+            (
+                "forward-out",
+                ["-C", "FORWARD", "-o", iface, "-m", "state", "--state",
+                 "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+                ["-A", "FORWARD", "-o", iface, "-m", "state", "--state",
+                 "RELATED,ESTABLISHED", "-j", "ACCEPT"],
+            ),
+            (
+                "input",
+                ["-C", "INPUT", "-i", iface, "-j", "ACCEPT"],
+                ["-A", "INPUT", "-i", iface, "-j", "ACCEPT"],
+            ),
+        ]
+        applied: list[str] = []
+        for name, check_args, add_args in wanted:
+            try:
+                if run_cmd([iptables, *check_args], check=False).returncode != 0:
+                    run_cmd([iptables, *add_args], check=False)
+                    applied.append(name)
+            except WireGuardError as exc:  # never block bring-up on one rule
+                log.warning("could not apply NAT rule %s: %s", name, exc)
+        if applied:
+            log.info("NAT enabled on %s (%s) for %s", egress, ", ".join(applied), subnet)
+        return applied
 
     def _enable_forwarding(self) -> None:
         for key in ("net.ipv4.ip_forward", "net.ipv4.conf.all.forwarding"):
@@ -256,6 +319,21 @@ class WireGuardManager:
         st = self.show_dump()
         return st.listening_port > 0
 
+    def nat_enabled(self) -> bool:
+        """True when the MASQUERADE rule for the VPN subnet is present."""
+        iptables = shutil.which("iptables")
+        if not iptables:
+            return False
+        args = [
+            iptables, "-t", "nat", "-C", "POSTROUTING",
+            "-s", str(settings.network()), "-o", self.egress_interface(),
+            "-j", "MASQUERADE",
+        ]
+        try:
+            return run_cmd(args, check=False).returncode == 0
+        except WireGuardError:
+            return False
+
     def health(self) -> dict:
         up = self.is_up()
         st = self.show_dump()
@@ -265,6 +343,8 @@ class WireGuardManager:
             "listen_port": st.listening_port,
             "peer_count": len(st.peers),
             "connected_peers": sum(1 for p in st.peers if p.is_connected),
+            "nat": self.nat_enabled(),
+            "egress": self.egress_interface(),
         }
 
 
