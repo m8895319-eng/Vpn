@@ -107,3 +107,23 @@ sing-box, Streisand). Работает второй inbound — **VLESS + REALIT
 - Подписка отдаёт UUIDs всех активных устройств — treats URL как пароль:
   не публикуйте его и при утечке сгенерируйте новый токен (пересоздайте
   БД-настройку `happ_subscription_token` или замените значение вручную).
+
+## Troubleshooting: Xray has no inbound / VLESS link does not work
+
+Symptom: `xray.service` is `active`, but `ss -ltnp | grep ':443'` shows nginx (or
+nothing) and `/api/devices/<id>/vless` has no working link.
+
+1. Port 443 already taken (e.g. provider nginx): set another port and open it —
+   `sed -i 's|^XRAY_PORT=.*|XRAY_PORT=8443|' .env`, `ufw allow 8443/tcp`,
+   `systemctl restart wiregate`. The panel rewrites the inbound on start.
+2. Panel log shows `xray sync deferred: ... [Errno 30] Read-only file system`:
+   `wiregate.service` runs with `ProtectSystem=full`, so `/usr/local/etc/xray`
+   is read-only for the panel. Fix either way:
+   * keep the stock path and grant write access:
+     `sed -i '/^ProtectSystem=/a ReadWritePaths=/usr/local/etc/xray' /etc/systemd/system/wiregate.service`
+   * or move the config: `XRAY_CONFIG_PATH=/root/Vpn/configs/xray/config.json`
+     and point the xray unit at it.
+   Then `systemctl daemon-reload && systemctl restart wiregate` and check
+   `grep -m1 '"port"' "$XRAY_CONFIG_PATH"`.
+3. `xray run -test` failures are logged before the panel refuses to restart Xray,
+   so the previous (working) config keeps serving.

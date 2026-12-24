@@ -146,6 +146,9 @@ RestartSec=3
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
+# Xray's REALITY config lives under /usr/local/etc/xray, which ProtectSystem=full
+# would make read-only for this unit (every push then fails with EROFS).
+ReadWritePaths=/usr/local/etc/xray
 ProtectHome=true
 # WireGuard management needs NET_ADMIN + sudo for ip/wg; keep sudoers tight:
 #   Defaults:!visiblepw
