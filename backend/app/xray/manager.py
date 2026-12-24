@@ -65,6 +65,11 @@ class XrayManager:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = path.with_name(path.name + ".tmp")
+                # A leftover *directory* may squat the temp name (seen on
+                # installs where other tooling touched the xray config dir);
+                # that used to make every push fail with EISDIR.
+                if tmp.is_dir() and not tmp.is_symlink():
+                    shutil.rmtree(tmp)
                 tmp.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
                 os.replace(tmp, path)
             except OSError as exc:

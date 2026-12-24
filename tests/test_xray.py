@@ -199,3 +199,23 @@ def test_subscription_endpoint(client, happ_device):
 
     # wrong token → 404 (no oracle)
     assert client.get("/api/subscription/wrong-token").status_code == 404
+
+
+def test_push_config_cleans_leftover_tmp_directory(tmp_path, monkeypatch):
+    """A leftover <config>.tmp *directory* must not break pushes (EISDIR)."""
+    from app.xray import manager as xm
+
+    cfg_dir = tmp_path / "xray"
+    cfg_dir.mkdir()
+    target = cfg_dir / "config.json"
+    target.write_text('{"inbounds": []}\n')
+    (cfg_dir / "config.json.tmp").mkdir()  # the squatter
+
+    monkeypatch.setattr(xm.settings, "XRAY_CONFIG_PATH", target, raising=False)
+    monkeypatch.setattr(xm.shutil, "which", lambda name: None)  # no xray binary
+    monkeypatch.setattr(xm.shutil, "which", lambda name: None if name == "systemctl" else None)
+
+    xm.xray_manager.push_config({"inbounds": [{"port": 8443}]})
+
+    assert '"port": 8443' in target.read_text()
+    assert not (cfg_dir / "config.json.tmp").exists()
