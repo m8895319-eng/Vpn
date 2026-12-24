@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -112,7 +113,10 @@ fun rememberConnectVpn(): (cfgText: String, name: String) -> Unit {
     }
 }
 
-private fun launchVpn(context: Context, cfgText: String, name: String) {
+fun launchVpn(context: Context, cfgText: String, name: String) {
+    val prefs = Prefs(context)
+    prefs.lastConfig = cfgText
+    prefs.lastConfigName = name
     val intent = Intent(context, WgVpnService::class.java)
         .setAction(WgVpnService.ACTION_CONNECT)
         .putExtra(WgVpnService.EXTRA_CONFIG, cfgText)
@@ -939,7 +943,7 @@ fun SettingsScreen(onLogout: () -> Unit) {
 // ------------------------------------------------------------- shell
 
 enum class Tab(val title: String) {
-    VPN("VPN"), USERS("Users"), DASH("Dashboard"), SETTINGS("Settings")
+    VPN("VPN"), USERS("Users"), APPS("Apps"), DASH("Dashboard"), SETTINGS("Settings")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -971,6 +975,12 @@ fun MainShell(onLogout: () -> Unit) {
                     label = { Text("Users") },
                 )
                 NavigationBarItem(
+                    selected = tab == Tab.APPS,
+                    onClick = { tab = Tab.APPS },
+                    icon = { Icon(Icons.Default.Apps, null) },
+                    label = { Text("Apps") },
+                )
+                NavigationBarItem(
                     selected = tab == Tab.DASH,
                     onClick = { tab = Tab.DASH },
                     icon = { Icon(Icons.Default.Dashboard, null) },
@@ -990,6 +1000,7 @@ fun MainShell(onLogout: () -> Unit) {
             when (tab) {
                 Tab.VPN -> VpnScreen()
                 Tab.USERS -> UsersScreen()
+                Tab.APPS -> AppsScreen()
                 Tab.DASH -> DashboardScreen()
                 Tab.SETTINGS -> SettingsScreen(onLogout)
             }

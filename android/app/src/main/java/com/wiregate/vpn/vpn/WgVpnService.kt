@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.wiregate.vpn.MainActivity
 import com.wiregate.vpn.R
+import com.wiregate.vpn.data.Prefs
 import com.wiregate.wgcore.WgConfig
 import com.wiregate.wgcore.WireGuardEngine
 import java.io.FileInputStream
@@ -93,6 +94,15 @@ class WgVpnService : VpnService() {
             try {
                 builder.addDnsServer(dns)
             } catch (ignored: Exception) {
+            }
+        }
+        // split tunneling: packages the user unchecked on the Apps screen
+        // go around the tunnel; empty set (default) = everything through VPN
+        Prefs(this).bypassedPackages().forEach { pkg ->
+            try {
+                builder.addDisallowedApplication(pkg)
+            } catch (ignored: Exception) {
+                // package was uninstalled since the list was saved — skip
             }
         }
         // block plain traffic that bypasses the tunnel when a default route is set
