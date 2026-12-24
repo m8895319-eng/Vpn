@@ -1,12 +1,16 @@
 package com.wiregate.vpn.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
@@ -72,6 +77,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -645,6 +651,7 @@ private fun DeviceRow(
     onReload: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val name = dev.optString("name", "device-${dev.optInt("id")}")
     val ip = dev.optString("assigned_ip", dev.optString("ip", ""))
     val blocked = dev.optBoolean("blocked", false) ||
@@ -711,6 +718,28 @@ private fun DeviceRow(
                     Icon(
                         Icons.Default.QrCode, "QR",
                         tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = {
+                    scope.launch {
+                        try {
+                            val link = withContext(Dispatchers.IO) {
+                                Session.api?.deviceVless(dev.getInt("id"))
+                            } ?: return@launch
+                            copyHappLink(context, link)
+                            val opened = openInHapp(context, link)
+                            onSaved(
+                                if (opened) "Happ: link sent ✓"
+                                else "Happ link copied — in Happ: + → Paste / Import clipboard",
+                            )
+                        } catch (e: Exception) {
+                            onSaved("Happ link failed: ${e.message}")
+                        }
+                    }
+                }) {
+                    Icon(
+                        Icons.Default.Send, "Happ / VLESS",
+                        tint = MaterialTheme.colorScheme.tertiary,
                     )
                 }
                 IconButton(onClick = {
@@ -1099,4 +1128,36 @@ fun MainShell(onLogout: () -> Unit) {
             }
         }
     }
+}
+
+// ------------------------------------------------------- Happ / VLESS sidecar
+//
+// WireGuard needs UDP, which some mobile carriers and hosting providers drop
+// entirely. VLESS + REALITY runs over TCP/443-ish and survives those networks,
+// so the app hands the device's vless:// link straight to Happ (or the
+// clipboard) instead of trying to tunnel it itself.
+
+private fun copyHappLink(context: Context, link: String) {
+    try {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("WireGate VLESS", link))
+    } catch (e: Exception) {
+        // clipboard is best-effort only
+    }
+}
+
+/** Returns true when some installed app accepted the vless:// link. */
+private fun openInHapp(context: Context, link: String): Boolean = try {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+    true
+} catch (e: Exception) {
+    Toast.makeText(
+        context,
+        "Happ is not installed — the link is in the clipboard",
+        Toast.LENGTH_LONG,
+    ).show()
+    false
 }

@@ -100,6 +100,13 @@ class PanelApi(var baseUrl: String, var token: String? = null) {
         return JSONObject(text).getString("png_base64")
     }
 
+    /** Happ-compatible vless:// link (plain text response). */
+    fun deviceVless(id: Int): String {
+        val (code, text) = request("GET", "/api/devices/$id/vless")
+        if (code !in 200..399) throw ApiException(code, "vless link unavailable")
+        return text.trim()
+    }
+
     fun setDeviceBlocked(id: Int, blocked: Boolean): JSONObject =
         obj("PATCH", "/api/devices/$id", JSONObject().put("blocked", blocked).toString())
 
